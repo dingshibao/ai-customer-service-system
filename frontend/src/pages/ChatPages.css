@@ -1,0 +1,103 @@
+.chat-pages {
+  max-width: 900px;
+}
+
+.chat-list-header {
+  margin-bottom: 1.5rem;
+}
+
+.chat-list-header .btn {
+  margin-top: 0.5rem;
+}
+
+.chat-session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-session-empty {
+  text-align: center;
+  padding: 3rem 2rem;
+  background: #fff;
+  border-radius: 12px;
+  color: #666;
+  font-size: 0.95rem;
+}
+
+.chat-session-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: #fff;
+  border: 1px solid #eee;
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.chat-session-item:hover {
+  border-color: #1a1a2e;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.chat-session-preview {
+  font-weight: 600;
+  color: #1a1a2e;
+  margin-bottom: 4px;
+}
+
+.chat-session-meta {
+  font-size: 0.875rem;
+  color: #666;
+  margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-session-time {
+  font-size: 0.8rem;
+  color: #999;
+}
+
+.chat-room-wrap {
+  max-width: 700px;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 56px - 3rem);
+  min-height: 400px;
+}
+
+.chat-room-header {
+  margin-bottom: 12px;
+}
+
+.page-back-btn {
+  background: none;
+  border: none;
+  color: #1a1a2e;
+  font-size: 0.9rem;
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.page-back-btn:hover {
+  text-decoration: underline;
+}
+
+.chat-room-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chat-room-main .chatbox-embed {
+  width: 100%;
+  height: 100%;
+  min-height: 480px;
+  max-height: 640px;
+}
