@@ -20,8 +20,17 @@ node_modules/
 .npm
 .pnp.*
 dist/
+build/
 .next/
 out/
+.vite/
+*.tsbuildinfo
+coverage/
+.eslintcache
+*.local
+.env.development.local
+.env.test.local
+.env.production.local
 
 # 环境与密钥（建议忽略）
 .env
