@@ -1,0 +1,43 @@
+# ---------- 在此添加需要 push 时忽略的文件或目录 ----------
+# 例如：
+# .env
+# .env.local
+# config/local.py
+# *.log
+# data/
+# ----------
+
+# Python（若根目录无 backend 子目录可删）
+__pycache__/
+*.py[oc]
+*.egg-info
+.venv
+venv/
+env/
+
+# Node / 前端
+node_modules/
+.npm
+.pnp.*
+dist/
+.next/
+out/
+
+# 环境与密钥（建议忽略）
+.env
+.env.local
+.env.*.local
+*.pem
+
+# 日志与临时
+*.log
+*.tmp
+.cache/
+
+# 系统与 IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
