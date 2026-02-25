@@ -14,11 +14,14 @@ class ContextInfo(BaseModel):
 
 class AiCustomerServiceState(BaseModel):
     
-    # 用户ID
+    # 用户ID（open_id）
     user_id: str = Field(default="")
     
     # 会话ID
     session_id: str = Field(default="")
+
+    # 当前会话所属商家ID，用于产品/订单等按商家隔离
+    merchant_id: Optional[int] = Field(default=None)
 
     # 意图识别结果，供路由使用
     intent: Optional[str] = Field(default=None)

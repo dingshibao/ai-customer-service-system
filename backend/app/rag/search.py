@@ -50,6 +50,11 @@ def search_knowledge(query: str, domain: str, top_k: int = 3) -> str:
         hits = hybrid_search_rrf(dense_hits, query=q, top_k=top_k)
         if not hits:
             return "未检索到相关内容。"
-        return "\n\n---\n\n".join(h.get("content", "") for h in hits)
+        parts = []
+        for h in hits:
+            text = (h.get("content") if isinstance(h, dict) else getattr(h, "content", None)) or ""
+            if isinstance(text, str) and text.strip():
+                parts.append(text.strip())
+        return "\n\n---\n\n".join(parts) if parts else "未检索到相关内容。"
     except Exception as e:
         return f"知识库检索暂时不可用：{e}"

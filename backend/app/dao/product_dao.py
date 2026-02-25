@@ -48,9 +48,14 @@ def get_product_by_sku_any(sku: str) -> dict | None:
     return serialize_row(rows[0]) if rows else None
 
 
-def get_products_by_name(name: str, limit: int = 10) -> list[dict]:
-    """按产品名称模糊查询（LIKE），用于售前产品检索。"""
+def get_products_by_name(name: str, limit: int = 10, merchant_id: int | None = None) -> list[dict]:
+    """按产品名称模糊查询（LIKE），用于售前产品检索。传入 merchant_id 时仅返回该商家产品。"""
     sql = """SELECT id, merchant_id, sku, name, category, price, stock, unit, description, status, created_at, updated_at
-             FROM product WHERE status = 1 AND name LIKE :name ORDER BY id LIMIT :limit"""
-    rows = run_query(sql, {"name": f"%{name}%", "limit": limit})
+             FROM product WHERE status = 1 AND name LIKE :name"""
+    params: dict = {"name": f"%{name}%", "limit": limit}
+    if merchant_id is not None:
+        sql += " AND merchant_id = :merchant_id"
+        params["merchant_id"] = merchant_id
+    sql += " ORDER BY id LIMIT :limit"
+    rows = run_query(sql, params)
     return [serialize_row(r) for r in rows]

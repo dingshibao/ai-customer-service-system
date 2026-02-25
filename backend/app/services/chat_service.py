@@ -28,6 +28,8 @@ class ChatService:
         self,
         session_id: Optional[str],
         messages: List[Dict[str, str]],
+        open_id: Optional[str] = None,
+        merchant_id: Optional[int] = None,
     ) -> Dict[str, Any]:
         if not messages:
             return {
@@ -41,6 +43,8 @@ class ChatService:
         config = {"configurable": {"session_id": session_id or "default"}}
         initial_state = {
             "session_id": session_id or "default",
+            "user_id": open_id or "",
+            "merchant_id": merchant_id,
             "context": ContextInfo(conversation_messages=lc_messages, graph_messages=[]),
         }
 

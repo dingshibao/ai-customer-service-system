@@ -6,7 +6,6 @@ from langchain_core.messages import HumanMessage
 from app.graph.tool.product_tool import get_product_tools
 from app.graph.tool.policy_tool import get_policy_tools
 from app.graph.tool.process_faq_tool import get_process_faq_tools
-
 # 售前咨询模块，主要负责回答用户关于产品信息、价格、优惠、购买流程等问题
 class PreSalesServiceAgent:
     def __init__(self):
@@ -39,11 +38,16 @@ class PreSalesServiceAgent:
 
         如果需要产品相关信息，且用户没有提供产品名称，则需要询问用户产品名称。
         和产品相关的操作，都需要调用工具来完成，不要自己进行操作。
+
+        当前会话属于某商家时，会提供「当前商家ID」；调用 get_product_info、get_product_info_by_name 时必须传入该 merchant_id，仅查询本商家产品，不可查其他商家。
         """
 
-    async def invoke(self, user_input: str, memory: str) -> dict:
-        input_messages = HumanMessage(content=f"""
-        对话历史：{memory}
-        用户的问题：{user_input}
-        """)
+    async def invoke(self, user_input: str, short_term_memory: str, long_term_memory: str = "", user_id: str = "", session_id: str = "", merchant_id: int | None = None) -> dict:
+        parts = []
+        if (long_term_memory or "").strip():
+            parts.append(f"【用户长期记忆】\n{long_term_memory.strip()}\n")
+        parts.append(f"对话历史：{short_term_memory}\n用户的问题：{user_input}")
+        if merchant_id is not None:
+            parts.append(f"当前商家ID（调用产品相关工具时必传 merchant_id）：{merchant_id}")
+        input_messages = HumanMessage(content="\n".join(parts))
         return await self.agent.ainvoke({"messages": [input_messages]})

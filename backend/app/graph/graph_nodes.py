@@ -1,8 +1,5 @@
 from langchain_core.messages import AIMessage
-from langchain_deepseek import ChatDeepSeek
-from langchain_core.prompts import ChatPromptTemplate
 
-from app.core.config import settings
 from app.graph.graph_state import AiCustomerServiceState, ContextInfo
 from app.graph.agent_define import (
     IntentRecognize,
@@ -12,7 +9,7 @@ from app.graph.agent_define import (
     CustomerServiceAgent,
 )
 
-# 保留最近 N 轮对话原文，更早的用 LLM 总结
+# 只保留最近 N 轮对话原文
 RECENT_MEMORY_ROUNDS = 2
 MESSAGES_PER_ROUND = 2  # 1 用户 + 1 助手
 RECENT_MESSAGE_COUNT = RECENT_MEMORY_ROUNDS * MESSAGES_PER_ROUND  # 4
@@ -33,50 +30,17 @@ def _format_messages(msgs) -> str:
     return "\n".join(lines) if lines else ""
 
 
-async def _summarize_dialogue(dialogue_text: str) -> str:
-    """使用大模型对更早的对话做摘要，只保留提炼结果。"""
-    if not dialogue_text or not dialogue_text.strip():
-        return ""
-    llm = ChatDeepSeek(
-        api_key=settings.DEEPSEEK_API_KEY,
-        model=settings.LLM_MODEL,
-        temperature=0.2,
-    )
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", "你是客服对话摘要助手。请对以下对话历史做简要总结，只保留关键信息：用户主要诉求、已解决的点、未解决或待跟进事项。用一两段话概括，不要照抄原文。"),
-        ("human", "对话内容：\n\n{dialogue}"),
-    ])
-    chain = prompt | llm
-    try:
-        msg = await chain.ainvoke({"dialogue": dialogue_text.strip()})
-        return (getattr(msg, "content", None) or str(msg) or "").strip()
-    except Exception:
-        return dialogue_text[:500] + "..." if len(dialogue_text) > 500 else dialogue_text
-
-
-async def _get_memory(conversation_messages) -> str:
+def _get_short_term_memory(conversation_messages) -> str:
     """
-    从对话历史拼出 memory：保留最近 2 轮原文，更早的对话用大模型总结后只保留提炼结果。
-    不含最后一条当前用户消息。
+    从对话历史拼出 short_term_memory：只保留最近 2 轮原文，不含最后一条当前用户消息。
     """
     if not conversation_messages or len(conversation_messages) <= 1:
         return ""
     prev = conversation_messages[:-1]
     if not prev:
         return ""
-
-    if len(prev) <= RECENT_MESSAGE_COUNT:
-        return _format_messages(prev)
-
-    older = prev[:-RECENT_MESSAGE_COUNT]
-    recent = prev[-RECENT_MESSAGE_COUNT:]
-    older_text = _format_messages(older)
-    recent_text = _format_messages(recent)
-
-    summary = await _summarize_dialogue(older_text)
-    if not summary:
-        return recent_text
-    return f"【此前对话摘要】\n{summary}\n\n【最近对话】\n{recent_text}"
+    recent = prev[-RECENT_MESSAGE_COUNT:] if len(prev) > RECENT_MESSAGE_COUNT else prev
+    return _format_messages(recent)
 
 
 def _response_content(response) -> str:
@@ -91,6 +55,43 @@ def _response_content(response) -> str:
             last = ms[-1]
             return getattr(last, "content", str(last))
     return str(response)
+
+
+def _save_turn_memory(user_id: str, session_id: str, short_term_memory: str, user_input: str, assistant_content: str) -> None:
+    """每轮回复后自动将本段对话摘要写入长期记忆，不依赖模型决策。异常静默忽略。"""
+    if not (user_id or "").strip():
+        return
+    dialogue = (short_term_memory or "").strip()
+    if user_input or assistant_content:
+        dialogue = f"{dialogue}\n用户：{user_input or ''}\n助手：{assistant_content or ''}".strip()
+    if not dialogue:
+        return
+    try:
+        from app.memory.service import save_turn_memory
+        save_turn_memory(user_id.strip(), (session_id or "").strip() or None, dialogue)
+    except Exception:
+        pass
+
+
+def _get_long_term_memory(
+    user_id: str,
+    query: str,
+    top_k: int = 5,
+    compress: bool = False,
+    compress_threshold: int = 8,) -> str:
+    """按当前问题做相关性检索，返回格式化的用户长期记忆字符串；无 user_id 或异常时返回空。compress 为 True 且召回条数超过 compress_threshold 时用 LLM 摘要压缩。"""
+    if not (user_id or "").strip():
+        return ""
+    try:
+        from app.memory.service import get_relevant_memories, format_memories_for_prompt
+        memories = get_relevant_memories(
+            user_id, query, top_k=top_k,
+            compress=compress,
+            compress_threshold=compress_threshold,
+        )
+        return format_memories_for_prompt(memories)
+    except Exception:
+        return ""
 
 
 async def intent_recognition_node(state: AiCustomerServiceState):
@@ -108,10 +109,11 @@ async def intent_recognition_node(state: AiCustomerServiceState):
         }
 
     user_input = getattr(messages[-1], "content", str(messages[-1]))
-    memory = await _get_memory(messages)
+    short_term_memory = _get_short_term_memory(messages)
+    long_term = _get_long_term_memory(getattr(state, "user_id", "") or "", user_input)
 
     intent_recognizer = IntentRecognize()
-    intent = await intent_recognizer.recognize(user_input, memory)
+    intent = await intent_recognizer.recognize(user_input, short_term_memory, long_term_memory=long_term)
     if intent == "unclear":
         intent = "customer_service"
 
@@ -133,10 +135,14 @@ async def pre_sales_service_node(state: AiCustomerServiceState):
     """
     messages = state.context.conversation_messages or []
     user_input = getattr(messages[-1], "content", str(messages[-1])) if messages else ""
-    memory = await _get_memory(messages)
+    short_term_memory = _get_short_term_memory(messages)
+    long_term = _get_long_term_memory(getattr(state, "user_id", "") or "", user_input)
+    uid = getattr(state, "user_id", "") or ""
+    sid = getattr(state, "session_id", "") or ""
+    merchant_id = getattr(state, "merchant_id", None)
 
     agent = PreSalesServiceAgent()
-    response = await agent.invoke(user_input, memory)
+    response = await agent.invoke(user_input, short_term_memory, long_term_memory=long_term, user_id=uid, session_id=sid, merchant_id=merchant_id)
     content = _response_content(response)
     msg = AIMessage(content=content)
 
@@ -144,6 +150,8 @@ async def pre_sales_service_node(state: AiCustomerServiceState):
     graph_messages.append(msg)
     conversation_messages = list(state.context.conversation_messages or [])
     conversation_messages.append(msg)
+
+    _save_turn_memory(uid, sid, short_term_memory, user_input, content)
 
     return {
         "response": response,
@@ -160,10 +168,13 @@ async def after_sales_service_node(state: AiCustomerServiceState):
     """
     messages = state.context.conversation_messages or []
     user_input = getattr(messages[-1], "content", str(messages[-1])) if messages else ""
-    memory = await _get_memory(messages)
+    short_term_memory = _get_short_term_memory(messages)
+    long_term = _get_long_term_memory(getattr(state, "user_id", "") or "", user_input)
+    uid = getattr(state, "user_id", "") or ""
+    sid = getattr(state, "session_id", "") or ""
 
     agent = AfterSalesServiceAgent()
-    response = await agent.invoke(user_input, memory)
+    response = await agent.invoke(user_input, short_term_memory, long_term_memory=long_term, user_id=uid, session_id=sid)
     content = _response_content(response)
     msg = AIMessage(content=content)
 
@@ -171,6 +182,8 @@ async def after_sales_service_node(state: AiCustomerServiceState):
     graph_messages.append(msg)
     conversation_messages = list(state.context.conversation_messages or [])
     conversation_messages.append(msg)
+
+    _save_turn_memory(uid, sid, short_term_memory, user_input, content)
 
     return {
         "response": response,
@@ -187,10 +200,13 @@ async def logistics_service_node(state: AiCustomerServiceState):
     """
     messages = state.context.conversation_messages or []
     user_input = getattr(messages[-1], "content", str(messages[-1])) if messages else ""
-    memory = await _get_memory(messages)
+    short_term_memory = _get_short_term_memory(messages)
+    long_term = _get_long_term_memory(getattr(state, "user_id", "") or "", user_input)
+    uid = getattr(state, "user_id", "") or ""
+    sid = getattr(state, "session_id", "") or ""
 
     agent = LogisticsServiceAgent()
-    response = await agent.invoke(user_input, memory)
+    response = await agent.invoke(user_input, short_term_memory, long_term_memory=long_term, user_id=uid, session_id=sid)
     content = _response_content(response)
     msg = AIMessage(content=content)
 
@@ -198,6 +214,8 @@ async def logistics_service_node(state: AiCustomerServiceState):
     graph_messages.append(msg)
     conversation_messages = list(state.context.conversation_messages or [])
     conversation_messages.append(msg)
+
+    _save_turn_memory(uid, sid, short_term_memory, user_input, content)
 
     return {
         "response": response,
@@ -214,10 +232,14 @@ async def customer_service_node(state: AiCustomerServiceState):
     """
     messages = state.context.conversation_messages or []
     user_input = getattr(messages[-1], "content", str(messages[-1])) if messages else ""
-    memory = await _get_memory(messages)
+    short_term_memory = _get_short_term_memory(messages)
+    long_term = _get_long_term_memory(getattr(state, "user_id", "") or "", user_input)
+    uid = getattr(state, "user_id", "") or ""
+    sid = getattr(state, "session_id", "") or ""
+    merchant_id = getattr(state, "merchant_id", None)
 
     agent = CustomerServiceAgent()
-    response = await agent.invoke(user_input, memory)
+    response = await agent.invoke(user_input, short_term_memory, long_term_memory=long_term, user_id=uid, session_id=sid, merchant_id=merchant_id)
     content = _response_content(response)
     msg = AIMessage(content=content)
 
@@ -225,6 +247,8 @@ async def customer_service_node(state: AiCustomerServiceState):
     graph_messages.append(msg)
     conversation_messages = list(state.context.conversation_messages or [])
     conversation_messages.append(msg)
+
+    _save_turn_memory(uid, sid, short_term_memory, user_input, content)
 
     return {
         "response": response,

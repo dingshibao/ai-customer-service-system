@@ -140,16 +140,22 @@ async def chat(request: ChatRequest):
     """发送用户消息，返回 AI 回复；若提供 user_id，则将会话与消息写入数据库。"""
     try:
         session_id = request.session_id or _generate_session_id()
+        open_id = _open_id_for_user(request.user_id) if request.user_id is not None else None
+        merchant_id = request.merchant_id
+        if merchant_id is None and session_id and open_id:
+            existing = chat_dao.get_session_by_session_id(session_id, open_id=open_id)
+            if existing and existing.get("merchant_id") is not None:
+                merchant_id = existing["merchant_id"]
         result = await chat_service.invoke(
             session_id=session_id,
             messages=[{"role": m.role, "content": m.content} for m in request.messages],
+            open_id=open_id,
+            merchant_id=merchant_id,
         )
         result["session_id"] = session_id
         result["message"] = Message(**result["message"])
 
-        if request.user_id is not None and request.messages:
-            open_id = _open_id_for_user(request.user_id)
-            if open_id:
+        if request.user_id is not None and request.messages and open_id:
                 existing = chat_dao.get_session_by_session_id(session_id, open_id=open_id)
                 if not existing:
                     chat_dao.create_session(

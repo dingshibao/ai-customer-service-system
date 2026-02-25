@@ -14,22 +14,29 @@ class IntentRecognize:
             temperature=0.0).with_structured_output(IntentType)
 
 
-    async def recognize(self, user_input: str, memory: str) -> str:
-        """根据对话消息识别意图，返回 intent 字符串（如 pre_sales / unclear）。供图节点调用。"""
+    async def recognize(self, user_input: str, short_term_memory: str, long_term_memory: str = "") -> str:
+        """根据对话消息与用户长期记忆识别意图，返回 intent 字符串（如 pre_sales / unclear）。供图节点调用。"""
 
-        
         prompt_template = ChatPromptTemplate.from_messages([
             ("system", self._get_system_prompt()),
             ("human", """
-            对话历史：{memory}
-            用户的问题：{user_input}
-            结合对话历史和用户的问题，识别用户的意图。
+{long_term_memory_block}
+对话历史：{short_term_memory}
+用户的问题：{user_input}
+结合用户长期记忆、对话历史和用户的问题，识别用户的意图。
             """),
         ])
 
+        long_term_block = ""
+        if (long_term_memory or "").strip():
+            long_term_block = f"【用户长期记忆】\n{long_term_memory.strip()}\n\n"
         try:
             chain = prompt_template | self.llm
-            result = await chain.ainvoke({"user_input": user_input, "memory": memory or ""})
+            result = await chain.ainvoke({
+                "user_input": user_input,
+                "short_term_memory": short_term_memory or "",
+                "long_term_memory_block": long_term_block,
+            })
             return result.intent
         except ValidationError as e:
             print(f"意图识别失败：{e}")

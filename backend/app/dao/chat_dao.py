@@ -6,31 +6,40 @@ from app.core.serialize import serialize_row
 
 
 def list_sessions(open_id: str) -> list[dict]:
-    """按 user_id（open_id）查询会话列表，按 updated_at 倒序。"""
+    """按 user_id（open_id）查询会话列表，按 updated_at 倒序；含商家名称 merchant_name。"""
     rows = run_query(
-        """SELECT session_id, user_id, merchant_id, title, status, message_count, created_at, updated_at
-           FROM chat_session WHERE user_id = :user_id ORDER BY updated_at DESC""",
+        """SELECT s.session_id, s.user_id, s.merchant_id, s.title, m.name AS merchant_name,
+                  s.status, s.message_count, s.created_at, s.updated_at
+           FROM chat_session s
+           LEFT JOIN merchant m ON m.id = s.merchant_id
+           WHERE s.user_id = :user_id ORDER BY s.updated_at DESC""",
         {"user_id": open_id},
     )
     return [serialize_row(r) for r in rows]
 
 
 def get_session_by_session_id(session_id: str, open_id: str) -> dict | None:
-    """按 session_id 和 user_id（open_id）查询单条会话。"""
+    """按 session_id 和 user_id（open_id）查询单条会话；含商家名称 merchant_name。"""
     rows = run_query(
-        """SELECT session_id, user_id, merchant_id, title, status, message_count, created_at, updated_at
-           FROM chat_session WHERE session_id = :session_id AND user_id = :user_id""",
+        """SELECT s.session_id, s.user_id, s.merchant_id, s.title, m.name AS merchant_name,
+                  s.status, s.message_count, s.created_at, s.updated_at
+           FROM chat_session s
+           LEFT JOIN merchant m ON m.id = s.merchant_id
+           WHERE s.session_id = :session_id AND s.user_id = :user_id""",
         {"session_id": session_id, "user_id": open_id},
     )
     return serialize_row(rows[0]) if rows else None
 
 
 def find_session_by_merchant(open_id: str, merchant_id: int) -> dict | None:
-    """按 open_id 和 merchant_id 查找已有会话。"""
+    """按 open_id 和 merchant_id 查找已有会话；含商家名称 merchant_name。"""
     rows = run_query(
-        """SELECT session_id, user_id, merchant_id, title, status, message_count, created_at, updated_at
-           FROM chat_session WHERE user_id = :user_id AND merchant_id = :merchant_id
-           ORDER BY updated_at DESC LIMIT 1""",
+        """SELECT s.session_id, s.user_id, s.merchant_id, s.title, m.name AS merchant_name,
+                  s.status, s.message_count, s.created_at, s.updated_at
+           FROM chat_session s
+           LEFT JOIN merchant m ON m.id = s.merchant_id
+           WHERE s.user_id = :user_id AND s.merchant_id = :merchant_id
+           ORDER BY s.updated_at DESC LIMIT 1""",
         {"user_id": open_id, "merchant_id": merchant_id},
     )
     return serialize_row(rows[0]) if rows else None
@@ -79,3 +88,17 @@ def append_message(session_id: str, role: str, content: str, meta: dict | None =
         """UPDATE chat_session SET message_count = message_count + 1, updated_at = CURRENT_TIMESTAMP WHERE session_id = :session_id""",
         {"session_id": session_id},
     )
+
+
+def clear_session_messages(session_id: str, open_id: str) -> bool:
+    """清除该会话下全部消息并将会话 message_count 置 0。仅当会话存在且属于该 open_id 时执行，返回是否成功。"""
+    session = get_session_by_session_id(session_id, open_id)
+    if not session:
+        return False
+    run_execute("""DELETE FROM chat_message WHERE session_id = :session_id""", {"session_id": session_id})
+    run_execute(
+        """UPDATE chat_session SET message_count = 0, updated_at = CURRENT_TIMESTAMP
+           WHERE session_id = :session_id AND user_id = :user_id""",
+        {"session_id": session_id, "user_id": open_id},
+    )
+    return True

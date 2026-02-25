@@ -172,8 +172,23 @@ class MilvusKnowledgeStore:
             expr=expr,
             output_fields=output_fields,
         )
+        def _entity_field(entity, name: str, default: str = ""):
+            if hasattr(entity, "get"):
+                v = entity.get(name, default)
+            else:
+                v = getattr(entity, name, default)
+            return v if v is not None else default
+
         hits = []
         for hits_per_query in res:
             for h in hits_per_query:
-                hits.append({"id": h.id, "distance": h.distance, **h.entity})
+                ent = h.entity
+                hits.append({
+                    "id": h.id,
+                    "distance": h.distance,
+                    "content": _entity_field(ent, "content"),
+                    "source": _entity_field(ent, "source"),
+                    "section": _entity_field(ent, "section"),
+                    "domain": _entity_field(ent, "domain"),
+                })
         return hits

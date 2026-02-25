@@ -4,7 +4,6 @@ from langchain.agents import create_agent
 from langchain_core.messages import HumanMessage
 
 from app.graph.tool.logistics_tool import get_logistics_tools
-
 # 物流模块，主要负责回答用户关于物流信息、物流状态、物流跟踪等问题
 class LogisticsServiceAgent:
     def __init__(self):
@@ -37,9 +36,10 @@ class LogisticsServiceAgent:
         和物流相关的操作，都需要调用工具来完成，不要自己进行操作。
         """
 
-    async def invoke(self, user_input: str, memory: str) -> dict:
-        input_messages = HumanMessage(content=f"""
-        对话历史：{memory}
-        用户的问题：{user_input}
-        """)
+    async def invoke(self, user_input: str, short_term_memory: str, long_term_memory: str = "", user_id: str = "", session_id: str = "") -> dict:
+        parts = []
+        if (long_term_memory or "").strip():
+            parts.append(f"【用户长期记忆】\n{long_term_memory.strip()}\n")
+        parts.append(f"对话历史：{short_term_memory}\n用户的问题：{user_input}")
+        input_messages = HumanMessage(content="\n".join(parts))
         return await self.agent.ainvoke({"messages": [input_messages]})

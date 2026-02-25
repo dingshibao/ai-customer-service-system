@@ -43,3 +43,7 @@ app.include_router(business.router, prefix="/api", tags=["业务查询-商家/�
 
 # 后端启动指令
 # uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000, reload=True)
